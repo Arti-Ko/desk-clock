@@ -15,19 +15,35 @@ log = logging.getLogger("deskclock.bonjour")
 SERVICE_TYPE = "_deskclock._tcp.local."
 
 
+# Виртуальные адаптеры (WSL, Hyper-V, Docker, VPN-туннели): телефон до них не достучится.
+VIRTUAL_ADAPTERS = ("vethernet", "wsl", "hyper-v", "virtualbox", "vmware", "docker", "tap", "tun",
+                    "wintun", "wireguard", "zerotier", "tailscale", "bridge", "loopback")
+SHARED_NAT = ipaddress.IPv4Network("100.64.0.0/10")
+
+
+def _rank(address: ipaddress.IPv4Address) -> int:
+    """Домашние роутеры раздают 192.168.x — их первыми: Android берёт первый адрес из Bonjour."""
+    if address in ipaddress.IPv4Network("192.168.0.0/16"):
+        return 0
+    if address in ipaddress.IPv4Network("10.0.0.0/8"):
+        return 1
+    return 2
+
+
 def local_addresses() -> list[str]:
-    """IPv4 в локальных сетях — без петли, link-local и адресов виртуальных адаптеров VPN 100.64/10."""
-    result: list[str] = []
+    """IPv4 в локальных сетях: без петли, link-local, CGNAT и виртуальных адаптеров."""
+    found: set[ipaddress.IPv4Address] = set()
     for adapter in ifaddr.get_adapters():
+        label = f"{adapter.name} {adapter.nice_name}".lower()
+        if any(word in label for word in VIRTUAL_ADAPTERS):
+            continue
         for ip in adapter.ips:
             if not isinstance(ip.ip, str):
                 continue
             address = ipaddress.IPv4Address(ip.ip)
-            if address.is_loopback or address.is_link_local or address in ipaddress.IPv4Network("100.64.0.0/10"):
-                continue
-            if address.is_private:
-                result.append(ip.ip)
-    return sorted(set(result))
+            if address.is_private and not (address.is_loopback or address.is_link_local or address in SHARED_NAT):
+                found.add(address)
+    return [str(a) for a in sorted(found, key=lambda a: (_rank(a), a))]
 
 
 def _safe_label(name: str) -> str:

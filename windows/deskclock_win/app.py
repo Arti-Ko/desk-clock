@@ -193,10 +193,30 @@ def _offer_autostart_once(config_dir: Path) -> None:
         flag.touch()
 
 
+def _self_check(app: App) -> int:
+    """`DeskClock.exe --check` для CI: сервер, Bonjour, музыка и трей поднимаются в собранном exe."""
+    import pystray  # noqa: F401 — в собранном exe падает здесь, если потерялся бэкенд трея
+
+    problems = []
+    if app.server_error:
+        problems.append(app.server_error)
+    if dialogs.IS_WINDOWS and not app.music.available:
+        problems.append("нет winsdk — музыка не будет работать")
+    if app.announcer._zeroconf is None:
+        problems.append("Bonjour не объявлен")
+    app.submit(app._shutdown()).result(timeout=5)
+    for problem in problems:
+        log.error("проверка: %s", problem)
+    log.info("проверка: %s", "ошибки" if problems else "всё в порядке")
+    return 1 if problems else 0
+
+
 def main() -> None:
     _setup_logging()
     app = App(load_or_create())
     app.start_background()
+    if "--check" in sys.argv:
+        sys.exit(_self_check(app))
     _offer_autostart_once(support_dir())
 
     from deskclock_win.tray import TrayActions, build_icon

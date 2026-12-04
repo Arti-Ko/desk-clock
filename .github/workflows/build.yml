@@ -31,6 +31,14 @@ jobs:
           --collect-submodules winsdk.windows.media
           --collect-submodules winsdk.windows.foundation
           deskclock_win/__main__.py
+      - name: Собранный exe запускается
+        shell: pwsh
+        env:
+          DESKCLOCK_HOME: ${{ runner.temp }}\deskclock
+        run: |
+          $p = Start-Process dist\DeskClock.exe -ArgumentList '--check' -Wait -PassThru
+          Get-Content "$env:DESKCLOCK_HOME\deskclock.log"
+          if ($p.ExitCode -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: DeskClock-windows

@@ -23,3 +23,20 @@ def test_note_saved_once(tmp_path):
     again = notes.save("12345678-aaaa", 1_700_000_000_000, b"audio")
     assert first == again and first.read_bytes() == b"audio"
     assert len(list((tmp_path / "notes").iterdir())) == 1
+
+
+def test_local_addresses_skip_virtual_and_put_home_first(monkeypatch):
+    from types import SimpleNamespace
+
+    from deskclock_win import bonjour
+
+    def adapter(name, *ips):
+        return SimpleNamespace(name=name, nice_name=name, ips=[SimpleNamespace(ip=ip) for ip in ips])
+
+    monkeypatch.setattr(bonjour.ifaddr, "get_adapters", lambda: [
+        adapter("vEthernet (WSL)", "172.28.0.1"),
+        adapter("Ethernet", "172.16.5.4", ("fe80::1", 0, 0)),
+        adapter("Wi-Fi", "192.168.1.5", "169.254.3.3"),
+        adapter("Tailscale", "100.101.1.1"),
+    ])
+    assert bonjour.local_addresses() == ["192.168.1.5", "172.16.5.4"]
