@@ -229,17 +229,18 @@ private fun Bubble(step: TourStep, index: Int, total: Int, hole: Rect?, done: Bo
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Label("${index + 1} из $total", 11.sp, color = Palette.muted, mono = true)
-            Label(step.title, 20.sp, weight = FontWeight.Bold)
+            Label(step.title, 20.sp, weight = FontWeight.Bold, maxLines = 2)
             Label(step.text, 14.sp, color = Palette.muted, maxLines = 5)
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                when {
-                    done -> Label("Получилось", 14.sp, weight = FontWeight.SemiBold, color = Palette.green)
-                    step.action != TourAction.NEXT -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.amber))
-                        Label(step.action.hint, 14.sp, Modifier.padding(start = 8.dp), weight = FontWeight.SemiBold, color = Palette.amber)
-                    }
-                    else -> Unit
+            // Что сделать — своей строкой, кнопки — своей: иначе длинная подсказка сжимает «Пропустить».
+            when {
+                done -> Label("Получилось", 14.sp, weight = FontWeight.SemiBold, color = Palette.green)
+                step.action != TourAction.NEXT -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(Palette.amber))
+                    Label(step.action.hint, 14.sp, Modifier.padding(start = 8.dp), weight = FontWeight.SemiBold, color = Palette.amber)
                 }
+                else -> Unit
+            }
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 if (index < total - 1) TourButton("Пропустить", Palette.line, Palette.muted, onSkip)
                 if (step.action == TourAction.NEXT) {

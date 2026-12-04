@@ -27,6 +27,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import org.sleepycoffee.deskclock.alarm.AlarmRepo
 import org.sleepycoffee.deskclock.kiosk.HomeMode
+import org.sleepycoffee.deskclock.link.LocalNetwork
 import org.sleepycoffee.deskclock.kiosk.Kiosk
 import org.sleepycoffee.deskclock.ui.ClockScreen
 
@@ -43,6 +44,11 @@ class MainActivity : ComponentActivity() {
     private var wifiLock: WifiManager.WifiLock? = null
     /** Домашнему экрану «назад» вести некуда; обычное приложение «Назад» закрывает. */
     private val swallowBack by lazy { onBackPressedDispatcher.addCallback(this) {} }
+
+    /** Android 17+: без доступа к локальной сети компьютер не найти и не подключить. */
+    private val localNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        graph.link.reconfigure()
+    }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.toggleRecording()
@@ -70,6 +76,11 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.sunrise.collect(::applyBrightness)
             }
+        }
+        // Спрашиваем, когда доступ нужен: на экране пары или если компьютер уже связан —
+        // не поверх обучения при первом запуске.
+        lifecycleScope.launch {
+            viewModel.pairOpen.collect { open -> if (open || graph.prefs.token != null) askLocalNetwork() }
         }
         setContent { ClockScreen(viewModel, onMic = ::onMic, onSecret = ::showMenu) }
     }
@@ -125,6 +136,10 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_LON)?.toDoubleOrNull()?.let { graph.prefs.longitude = it }
         if (intent.getBooleanExtra(EXTRA_KIOSK_OFF, false)) Kiosk.release(this)
         if (relink) graph.link.reconfigure()
+    }
+
+    private fun askLocalNetwork() {
+        if (!LocalNetwork.isGranted(this)) localNetwork.launch(LocalNetwork.PERMISSION)
     }
 
     private fun onMic() {

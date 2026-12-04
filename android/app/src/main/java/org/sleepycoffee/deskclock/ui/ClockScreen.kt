@@ -331,7 +331,7 @@ private fun MusicCard(music: Music?, macNow: Long, connected: Boolean, onCommand
         Modifier.fillMaxWidth().height(180.dp).tourTarget(TourTarget.MUSIC).clip(CardShape).background(Palette.card).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Label(music?.app?.let { "Играет на Маке · $it" } ?: "На Маке тихо", 12.sp, color = Palette.muted)
+        Label(music?.app?.let { "Играет на компьютере · $it" } ?: "На компьютере тихо", 12.sp, color = Palette.muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(artColor(music?.title)),

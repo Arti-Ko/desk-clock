@@ -105,7 +105,7 @@ class LinkClient(
     private val sentNotes = mutableSetOf<String>()
 
     fun start() {
-        finder.start()
+        startDiscovery()
         context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
@@ -123,8 +123,14 @@ class LinkClient(
 
     /** Новые ключ или адрес из настройки: рвём текущее соединение и ищем заново. */
     fun reconfigure() {
+        startDiscovery()
         opening?.cancel()
         kick.trySend(Unit)
+    }
+
+    /** Android 17+: до разрешения на локальную сеть Bonjour показал бы системный выбор устройства. */
+    private fun startDiscovery() {
+        if (LocalNetwork.isGranted(context)) finder.start()
     }
 
     /**
@@ -202,8 +208,10 @@ class LinkClient(
         val outcome = session(request.target, Auth.Pair(request.code, request.name))
         val state = _pairing.value
         if (state is Pairing.Waiting && state.code == request.code) {
-            _pairing.value = when (outcome) {
-                Outcome.DENIED -> Pairing.Failed(request.name, "Компьютер не подтвердил пару")
+            _pairing.value = when {
+                outcome == Outcome.DENIED -> Pairing.Failed(request.name, "Компьютер не подтвердил пару")
+                !LocalNetwork.isGranted(context) ->
+                    Pairing.Failed(request.name, "Нет доступа к локальной сети — разрешите его часам в настройках Android")
                 else -> Pairing.Failed(request.name, "Компьютер не отвечает — проверьте, что DeskClock запущен и вы в одной сети")
             }
         }
@@ -250,6 +258,7 @@ class LinkClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.d(TAG, "${target.via} ${target.host}:${target.port} — ${t.javaClass.simpleName}: ${t.message}")
                 events.trySend(Event.Closed)
             }
         })
