@@ -10,3 +10,12 @@ android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
+
+# Windows
+windows/.venv/
+windows/build/
+windows/dist/
+windows/*.spec
+windows/*.egg-info/
+__pycache__/
+.pytest_cache/

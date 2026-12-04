@@ -88,10 +88,15 @@ data class ClaudeView(
             }
             val since = claude.since?.let { macNow - it }
             return when (claude.state) {
-                Claude.State.OFFLINE -> quiet.copy(
-                    title = "Nod не запущен", lead = "Без Nod запросы Claude Code сюда не придут",
-                    file = "Открой Nod на Маке",
-                )
+                // Компьютер сам объясняет, почему статуса нет (Windows: Nod только для Мака).
+                Claude.State.OFFLINE -> if (claude.message != null) {
+                    quiet.copy(title = "Claude Code", lead = claude.message)
+                } else {
+                    quiet.copy(
+                        title = "Nod не запущен", lead = "Без Nod запросы Claude Code сюда не придут",
+                        file = "Открой Nod на Маке",
+                    )
+                }
                 Claude.State.IDLE -> quiet.copy(
                     title = "Свободен", lead = "Claude Code ничего не делает", file = claude.project ?: "",
                 )
