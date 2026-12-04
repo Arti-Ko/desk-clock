@@ -10,7 +10,7 @@ def test_gif_store_accepts_images_only(tmp_path):
     gif = store.set(image)
     assert gif.name == "rain.gif" and GifStore(tmp_path / "gif").current == gif
     text = tmp_path / "x.txt"
-    text.write_text("привет")
+    text.write_text("привет", encoding="utf-8")
     with pytest.raises(GifError):
         store.set(text)
     store.clear()

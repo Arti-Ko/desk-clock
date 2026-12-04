@@ -40,5 +40,5 @@ def test_config_roundtrip_and_defaults(tmp_path):
     assert config.port == 47800 and config.vpn_host == "1.2.3.4"
     assert Config.from_dict(config.to_dict()) == config
     config.save(tmp_path)
-    assert json.loads((tmp_path / "config.json").read_text())["token"] == config.token
+    assert json.loads((tmp_path / "config.json").read_text(encoding="utf-8"))["token"] == config.token
     assert config.with_new_token().token != config.token
