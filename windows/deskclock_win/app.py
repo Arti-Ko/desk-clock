@@ -211,6 +211,15 @@ def _self_check(app: App) -> int:
     return 1 if problems else 0
 
 
+def _show_pair_help_once(app: App) -> None:
+    """Первый запуск: подсказка, как подключить телефон, — в своём потоке, чтобы трей уже был."""
+    flag = support_dir() / "pair-help-shown"
+    if flag.exists():
+        return
+    flag.touch()
+    threading.Thread(target=app.pair_help, name="deskclock-help", daemon=True).start()
+
+
 def main() -> None:
     _setup_logging()
     app = App(load_or_create())
@@ -236,6 +245,7 @@ def main() -> None:
     app.icon = build_icon(actions)
     if app.server_error:
         dialogs.warn("DeskClock", app.server_error)
+    _show_pair_help_once(app)
     app.icon.run()
 
 

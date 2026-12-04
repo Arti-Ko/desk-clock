@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
         val items = buildList {
             add((if (paired == null) "Подключить компьютер" else "Компьютер: $paired — сменить") to { viewModel.openPairing() })
             add((if (home) "Не делать часы домашним экраном" else "Сделать часы домашним экраном") to { toggleHome(!home) })
+            add("Как пользоваться" to { viewModel.startTour() })
             add("Настройки телефона" to ::openPhoneSettings)
             if (!actsAsHome()) add("Закрыть часы" to ::finish)
         }

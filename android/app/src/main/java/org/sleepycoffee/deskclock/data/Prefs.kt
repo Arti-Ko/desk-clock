@@ -34,6 +34,11 @@ class Prefs(context: Context) {
         get() = store.getString(KEY_HOST_NAME, null)
         set(value) = store.edit { putString(KEY_HOST_NAME, value) }
 
+    /** Обучение пройдено или пропущено — при запуске больше не показываем. */
+    var tourDone: Boolean
+        get() = store.getBoolean(KEY_TOUR_DONE, false)
+        set(value) = store.edit { putBoolean(KEY_TOUR_DONE, value) }
+
     var latitude: Double
         get() = store.getString(KEY_LAT, null)?.toDoubleOrNull() ?: KASPIYSK_LAT
         set(value) = store.edit { putString(KEY_LAT, value.toString()) }
@@ -51,6 +56,7 @@ class Prefs(context: Context) {
         private const val KEY_LAST_HOST = "last_host"
         private const val KEY_HOST_ID = "host_id"
         private const val KEY_HOST_NAME = "host_name"
+        private const val KEY_TOUR_DONE = "tour_done"
         private const val KEY_LAT = "lat"
         private const val KEY_LON = "lon"
     }

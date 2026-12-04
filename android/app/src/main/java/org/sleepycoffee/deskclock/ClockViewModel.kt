@@ -36,8 +36,13 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     val pairing = graph.link.pairing
     val computers = graph.link.computers
 
-    /** Экран «Подключить компьютер». При первом запуске без пары открывается сам. */
-    private val _pairOpen = MutableStateFlow(graph.prefs.token == null)
+    /** Обучение: номер шага или null. При первом запуске открывается само. */
+    private val _tourStep = MutableStateFlow(if (graph.prefs.tourDone) null else 0)
+    val tourStep: StateFlow<Int?> = _tourStep.asStateFlow()
+    val tour get() = org.sleepycoffee.deskclock.ui.Tour.steps(paired = graph.prefs.token != null)
+
+    /** Экран «Подключить компьютер». Без пары открывается сам — после обучения. */
+    private val _pairOpen = MutableStateFlow(graph.prefs.token == null && graph.prefs.tourDone)
     val pairOpen: StateFlow<Boolean> = _pairOpen.asStateFlow()
     val pairedName: String? get() = graph.prefs.hostName
     val mac = graph.link.state
@@ -88,6 +93,23 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answer(id: String, allow: Boolean) {
         if (graph.link.answerClaude(id, allow)) _answered.update { it + id }
+    }
+
+    fun startTour() {
+        _pairOpen.value = false
+        _tourStep.value = 0
+    }
+
+    fun nextTourStep() {
+        val step = _tourStep.value ?: return
+        if (step + 1 < tour.size) _tourStep.value = step + 1 else finishTour()
+    }
+
+    /** Пропустили или прошли: больше сам не появится; без пары дальше — экран подключения. */
+    fun finishTour() {
+        graph.prefs.tourDone = true
+        _tourStep.value = null
+        if (graph.prefs.token == null) openPairing()
     }
 
     fun openPairing() {

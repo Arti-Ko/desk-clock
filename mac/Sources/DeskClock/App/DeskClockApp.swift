@@ -17,6 +17,7 @@ enum DeskClockMain {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let loginItemFlag = "loginItemOffered"
+    private static let pairHelpFlag = "pairHelpShown"
 
     private var config = Config.loadOrCreate()
     private let hub = StateHub()
@@ -67,6 +68,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         telegram.start()
         usb.start()
         offerLoginItemOnce()
+        showPairHelpOnce()
+    }
+
+    /** Первый запуск: сразу объяснить, как подключить телефон, — иначе непонятно, что дальше. */
+    private func showPairHelpOnce() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.pairHelpFlag) else { return }
+        defaults.set(true, forKey: Self.pairHelpFlag)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PairPrompt.showHelp() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

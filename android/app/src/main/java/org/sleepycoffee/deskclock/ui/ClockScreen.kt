@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,13 +83,15 @@ fun ClockScreen(vm: ClockViewModel, onMic: () -> Unit, onSecret: () -> Unit) {
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val sunrise by vm.sunrise.collectAsStateWithLifecycle()
     val pairOpen by vm.pairOpen.collectAsStateWithLifecycle()
+    val tourStep by vm.tourStep.collectAsStateWithLifecycle()
+    val tourTargets = remember { TourTargets() }
 
     val connected = link is LinkClient.Status.Connected
     val state = mac.takeIf { connected }
     val macNow = state?.macNow(now) ?: now
     val claude = ClaudeView.from(link, state?.claude, macNow)
 
-    DesignCanvas {
+    DesignCanvas { CompositionLocalProvider(LocalTourTargets provides tourTargets) {
         Row(
             Modifier.fillMaxSize().background(Palette.ground).padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -102,7 +105,7 @@ fun ClockScreen(vm: ClockViewModel, onMic: () -> Unit, onSecret: () -> Unit) {
                 gif = gif,
                 answered = claude.requestId?.let { it in answered } ?: false,
                 onAnswer = { allow -> claude.requestId?.let { vm.answer(it, allow) } },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(1f).fillMaxHeight().tourTarget(TourTarget.CLAUDE),
             )
             RightPane(vm, state?.music, macNow, connected, alarm, scheduled, now, Modifier.width(220.dp).fillMaxHeight())
         }
@@ -110,8 +113,12 @@ fun ClockScreen(vm: ClockViewModel, onMic: () -> Unit, onSecret: () -> Unit) {
             Box(Modifier.fillMaxSize().background(Palette.dawn.copy(alpha = sunrise * SUNRISE_TINT)))
         }
         if (pairOpen) PairScreen(vm)
+        val steps = vm.tour
+        tourStep?.takeIf { !ringing && !pairOpen && it < steps.size }?.let { index ->
+            TourOverlay(steps[index], index, steps.size, tourTargets, onNext = vm::nextTourStep, onSkip = vm::finishTour)
+        }
         if (ringing) RingingOverlay(now, weather, onSnooze = vm::snooze, onDismiss = vm::dismiss)
-    }
+    } }
 }
 
 private const val SUNRISE_TINT = 0.22f
@@ -154,7 +161,7 @@ private fun ClockCard(
         // Долгое нажатие на время — выход из режима часов в настройки телефона.
         // В моноширинном шрифте двоеточие занимает клетку цифры — сжимаем его клетку вдвое.
         Row(
-            Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onSecret() }) },
+            Modifier.tourTarget(TourTarget.TIME).pointerInput(Unit) { detectTapGestures(onLongPress = { onSecret() }) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Label(hours, 60.sp, weight = FontWeight.SemiBold, mono = true, letterSpacing = (-2).sp)
@@ -198,7 +205,7 @@ private fun ClockCard(
 private fun MicButton(recording: Boolean, onClick: () -> Unit) {
     val transition = rememberInfiniteTransition(label = "ring")
     val ring by transition.animateFloat(0.85f, 1.3f, infiniteRepeatable(tween(1400)), label = "scale")
-    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(52.dp).tourTarget(TourTarget.MIC), contentAlignment = Alignment.Center) {
         if (recording) {
             Box(
                 Modifier.size(52.dp).graphicsLayer {
@@ -321,7 +328,7 @@ private fun RightPane(
 @Composable
 private fun MusicCard(music: Music?, macNow: Long, connected: Boolean, onCommand: (MediaCommand) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().height(180.dp).clip(CardShape).background(Palette.card).padding(horizontal = 16.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().height(180.dp).tourTarget(TourTarget.MUSIC).clip(CardShape).background(Palette.card).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Label(music?.app?.let { "Играет на Маке · $it" } ?: "На Маке тихо", 12.sp, color = Palette.muted)
@@ -370,7 +377,7 @@ private fun artColor(title: String?): Color = artColors[Math.floorMod(title?.has
 @Composable
 private fun AlarmSummary(alarm: AlarmSettings, scheduled: Long?, now: Long, modifier: Modifier, onOpen: () -> Unit) {
     Column(
-        modifier.fillMaxWidth().clip(CardShape).background(Palette.card)
+        modifier.fillMaxWidth().tourTarget(TourTarget.ALARM).clip(CardShape).background(Palette.card)
             .clickable(role = Role.Button, onClickLabel = "Настройки будильника", onClick = onOpen)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
