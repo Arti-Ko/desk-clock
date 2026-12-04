@@ -1,0 +1,6 @@
+id=deskclock-charge-limit
+name=DeskClock: лимит заряда
+version=1.0
+versionCode=1
+author=Arti
+description=Держит батарею часов между 50 и 60%: телефон всё время на зарядке, а батарея не вздувается.

@@ -1,0 +1,12 @@
+.DS_Store
+
+# Мак
+mac/.build/
+mac/dist/
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
