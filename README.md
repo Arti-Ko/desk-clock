@@ -8,7 +8,6 @@
 и статус Claude Code с кнопками «Да / Нет» — на телефоне, который стоит рядом с монитором.
 
 [![build](https://github.com/Arti-Ko/desk-clock/actions/workflows/build.yml/badge.svg)](https://github.com/Arti-Ko/desk-clock/actions/workflows/build.yml)
-[![release](https://img.shields.io/github/v/release/Arti-Ko/desk-clock?label=релиз)](https://github.com/Arti-Ko/desk-clock/releases/latest)
 ![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)
 ![macOS 26](https://img.shields.io/badge/macOS-26-000000?logo=apple&logoColor=white)
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows&logoColor=white)
