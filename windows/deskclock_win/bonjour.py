@@ -17,7 +17,7 @@ SERVICE_TYPE = "_deskclock._tcp.local."
 
 # Виртуальные коммутаторы хоста (WSL, Hyper-V, Docker) и VPN-туннели: телефон до них не достучится.
 # «Microsoft Hyper-V Network Adapter» сюда не входит — это обычная сетевая карта Windows в виртуалке.
-VIRTUAL_ADAPTERS = ("vethernet", "wsl", "virtualbox host-only", "vmware network adapter vmnet", "docker",
+VIRTUAL_ADAPTERS = ("vethernet", "hyper-v virtual ethernet", "wsl", "virtualbox host-only", "vmware network adapter vmnet", "docker",
                     "tap-windows", "wintun", "wireguard", "zerotier", "tailscale", "loopback")
 SHARED_NAT = ipaddress.IPv4Network("100.64.0.0/10")
 

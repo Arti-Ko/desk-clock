@@ -35,6 +35,7 @@ def test_local_addresses_skip_virtual_and_put_home_first(monkeypatch):
 
     monkeypatch.setattr(bonjour.ifaddr, "get_adapters", lambda: [
         adapter("vEthernet (WSL)", "172.28.0.1"),
+        adapter("Hyper-V Virtual Ethernet Adapter", "172.17.208.1"),
         adapter("Ethernet", "172.16.5.4", ("fe80::1", 0, 0)),
         adapter("Wi-Fi", "192.168.1.5", "169.254.3.3"),
         adapter("Tailscale", "100.101.1.1"),
