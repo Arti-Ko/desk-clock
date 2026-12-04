@@ -24,6 +24,20 @@ struct MessagesTests {
         #expect(note == .note(NoteHeader(id: id, created: Date(timeIntervalSince1970: 1_700_000_000), seconds: 7.5, size: 1024)))
     }
 
+    @Test("Просьба о паре: только четыре цифры кода")
+    func parsesPair() {
+        #expect(PhoneMessage.parse(data(["t": "pair", "device": "Redmi 9T", "code": "0427", "app": "0.2.0"]))
+            == .pair(device: "Redmi 9T", code: "0427", app: "0.2.0"))
+        #expect(PhoneMessage.parse(data(["t": "pair", "code": "12a4"])) == nil)
+        #expect(PhoneMessage.parse(data(["t": "pair", "code": "12345"])) == nil)
+        #expect(PhoneMessage.parse(data(["t": "pair"])) == nil)
+        let paired = decode(MacMessage.paired(token: "tok", id: "mac-id", mac: "MacBook"))
+        #expect(paired["t"] as? String == "paired")
+        #expect(paired["token"] as? String == "tok")
+        #expect(paired["id"] as? String == "mac-id")
+        #expect(paired["os"] as? String == "mac")
+    }
+
     @Test("Чужое и кривое отбрасывается")
     func rejectsGarbage() {
         #expect(PhoneMessage.parse(Data("не json".utf8)) == nil)

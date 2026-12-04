@@ -26,6 +26,8 @@ struct NoteHeader: Equatable {
 /// Сообщения с телефона (docs/protocol.md). Всё, что не разобралось, игнорируется.
 enum PhoneMessage: Equatable {
     case hello(token: String, device: String, app: String, gifSHA: String?)
+    /// Телефон без ключа просит пару; `code` — четыре цифры, которые он показывает у себя на экране.
+    case pair(device: String, code: String, app: String)
     case claude(id: String, choice: String)
     case media(MediaCommand)
     case note(NoteHeader)
@@ -44,6 +46,10 @@ enum PhoneMessage: Equatable {
                 app: object["app"] as? String ?? "",
                 gifSHA: object["gif"] as? String
             )
+        case "pair":
+            guard let code = object["code"] as? String, code.count == 4, code.allSatisfy({ ("0"..."9").contains($0) }) else { return nil }
+            let device = (object["device"] as? String).map { String($0.prefix(64)) } ?? "Телефон"
+            return .pair(device: device.isEmpty ? "Телефон" : device, code: code, app: object["app"] as? String ?? "")
         case "claude":
             guard let id = object["id"] as? String, let choice = object["choice"] as? String,
                   choice == "allow" || choice == "deny" else { return nil }
@@ -75,8 +81,13 @@ enum PhoneMessage: Equatable {
 enum MacMessage {
     static let denied = encode(["t": "denied"])
 
-    static func welcome(mac: String, server: String) -> Data {
-        encode(["t": "welcome", "mac": mac, "server": server])
+    static func welcome(mac: String, server: String, id: String) -> Data {
+        encode(["t": "welcome", "mac": mac, "server": server, "id": id, "os": "mac"])
+    }
+
+    /// Пара подтверждена на Маке: телефон запоминает ключ и с этого же соединения работает как обычно.
+    static func paired(token: String, id: String, mac: String) -> Data {
+        encode(["t": "paired", "token": token, "id": id, "mac": mac, "os": "mac"])
     }
 
     static func result(id: String, ok: Bool) -> Data {

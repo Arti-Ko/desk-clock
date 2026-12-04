@@ -33,6 +33,13 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, System.currentTimeMillis())
 
     val link = graph.link.status
+    val pairing = graph.link.pairing
+    val computers = graph.link.computers
+
+    /** Экран «Подключить компьютер». При первом запуске без пары открывается сам. */
+    private val _pairOpen = MutableStateFlow(graph.prefs.token == null)
+    val pairOpen: StateFlow<Boolean> = _pairOpen.asStateFlow()
+    val pairedName: String? get() = graph.prefs.hostName
     val mac = graph.link.state
     val weather = graph.weather.weather
     val recording = graph.recorder.state
@@ -61,6 +68,15 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            // Пара удалась — через мгновение закрываем экран, чтобы было видно «Подключено».
+            graph.link.pairing.collect { state ->
+                if (state is org.sleepycoffee.deskclock.link.LinkClient.Pairing.Done && _pairOpen.value) {
+                    delay(PAIRED_CLOSE_MS)
+                    closePairing()
+                }
+            }
+        }
+        viewModelScope.launch {
             var previous: Claude.State? = null
             mac.map { it?.claude?.state }.distinctUntilChanged().collect { state ->
                 if (state == Claude.State.DONE && (previous == Claude.State.WORKING || previous == Claude.State.WAITING)) graph.chime.done()
@@ -73,6 +89,21 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     fun answer(id: String, allow: Boolean) {
         if (graph.link.answerClaude(id, allow)) _answered.update { it + id }
     }
+
+    fun openPairing() {
+        graph.link.clearPairingResult()
+        _pairOpen.value = true
+    }
+
+    fun closePairing() {
+        graph.link.cancelPairing()
+        graph.link.clearPairingResult()
+        _pairOpen.value = false
+    }
+
+    fun pair(host: String, port: Int, name: String) = graph.link.pair(host, port, name)
+
+    fun cancelPairing() = graph.link.cancelPairing()
 
     fun media(command: MediaCommand) {
         graph.link.media(command)
@@ -97,5 +128,6 @@ class ClockViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val TICK_MS = 1_000L
         const val SAVED_BANNER_MS = 4_000L
+        const val PAIRED_CLOSE_MS = 1_500L
     }
 }

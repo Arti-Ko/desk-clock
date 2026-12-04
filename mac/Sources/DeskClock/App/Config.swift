@@ -7,6 +7,9 @@ import Security
 /// пересборки связка спрашивала бы разрешение заново. Файл и папка доступны только владельцу.
 struct Config: Equatable {
     var token: String
+    /// Постоянный адрес этого Мака для телефона: по нему среди нескольких компьютеров в Bonjour
+    /// телефон узнаёт свой.
+    var id: String
     var port: UInt16
     var vpnName: String
     var vpnHost: String
@@ -27,6 +30,7 @@ struct Config: Equatable {
     static func make(from object: [String: Any], token fallback: () -> String) -> Config {
         Config(
             token: (object["token"] as? String).flatMap { $0.count >= 16 ? $0 : nil } ?? fallback(),
+            id: (object["id"] as? String).flatMap { $0.count >= 8 ? $0 : nil } ?? String(generateToken().prefix(12)),
             port: (object["port"] as? NSNumber).map { UInt16(truncatingIfNeeded: $0.intValue) } ?? 47800,
             vpnName: object["vpnName"] as? String ?? "NL",
             vpnHost: object["vpnHost"] as? String ?? "5.253.59.224",
@@ -38,7 +42,7 @@ struct Config: Equatable {
 
     var jsonObject: [String: Any] {
         [
-            "token": token, "port": Int(port),
+            "token": token, "id": id, "port": Int(port),
             "vpnName": vpnName, "vpnHost": vpnHost, "vpnPort": Int(vpnPort),
             "telegramBundles": telegramBundles, "notesFolder": notesFolder,
         ]

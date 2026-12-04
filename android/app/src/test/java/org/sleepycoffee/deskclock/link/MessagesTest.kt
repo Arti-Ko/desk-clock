@@ -58,7 +58,17 @@ class MessagesTest {
 
     @Test
     fun `small messages and garbage`() {
-        assertEquals(MacMessage.Welcome("MacBook"), MacMessage.parse("""{"t":"welcome","mac":"MacBook"}""", 0))
+        assertEquals(MacMessage.Welcome("MacBook", null), MacMessage.parse("""{"t":"welcome","mac":"MacBook"}""", 0))
+        assertEquals(
+            MacMessage.Welcome("PC", "win-1"),
+            MacMessage.parse("""{"t":"welcome","mac":"PC","id":"win-1","os":"windows"}""", 0),
+        )
+        assertEquals(
+            MacMessage.Paired("0123456789abcdef0123", "mac-1", "MacBook"),
+            MacMessage.parse("""{"t":"paired","token":"0123456789abcdef0123","id":"mac-1","mac":"MacBook"}""", 0),
+        )
+        // Короткий ключ — не ключ.
+        assertEquals(null, MacMessage.parse("""{"t":"paired","token":"abc"}""", 0))
         assertEquals(MacMessage.Denied, MacMessage.parse("""{"t":"denied"}""", 0))
         assertEquals(MacMessage.Gif(null, "gif", 0), MacMessage.parse("""{"t":"gif","sha":null}""", 0))
         assertEquals(MacMessage.NoteSaved("n1", null), MacMessage.parse("""{"t":"noteSaved","id":"n1","text":null}""", 0))
@@ -83,5 +93,11 @@ class MessagesTest {
     fun `reconnect pauses grow and stop at thirty seconds`() {
         assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 15_000L, 30_000L, 30_000L), (0..6).map(Backoff::delayMs))
         assertEquals(1_000L, Backoff.delayMs(-1))
+    }
+
+    @Test
+    fun pairRequestCarriesCode() {
+        val json = PhoneMessages.pair("Redmi 9T", "0427", "0.2.0")
+        assertEquals("""{"t":"pair","device":"Redmi 9T","code":"0427","app":"0.2.0"}""", json)
     }
 }

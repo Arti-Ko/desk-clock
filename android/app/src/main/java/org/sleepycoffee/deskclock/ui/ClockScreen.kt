@@ -81,6 +81,7 @@ fun ClockScreen(vm: ClockViewModel, onMic: () -> Unit, onSecret: () -> Unit) {
     val scheduled by vm.scheduled.collectAsStateWithLifecycle()
     val ringing by vm.ringing.collectAsStateWithLifecycle()
     val sunrise by vm.sunrise.collectAsStateWithLifecycle()
+    val pairOpen by vm.pairOpen.collectAsStateWithLifecycle()
 
     val connected = link is LinkClient.Status.Connected
     val state = mac.takeIf { connected }
@@ -108,6 +109,7 @@ fun ClockScreen(vm: ClockViewModel, onMic: () -> Unit, onSecret: () -> Unit) {
         if (sunrise > 0f && !ringing) {
             Box(Modifier.fillMaxSize().background(Palette.dawn.copy(alpha = sunrise * SUNRISE_TINT)))
         }
+        if (pairOpen) PairScreen(vm)
         if (ringing) RingingOverlay(now, weather, onSnooze = vm::snooze, onDismiss = vm::dismiss)
     }
 }

@@ -17,7 +17,8 @@ class AdminReceiver : DeviceAdminReceiver()
 /**
  * Режим настольных часов. Полный — только если приложение владелец устройства
  * (`dpm set-device-owner`, нужен телефон без аккаунтов): закреплённый экран, без шторки,
- * без экрана блокировки, сам себе выдаёт микрофон. Без этого часы просто домашний экран.
+ * без экрана блокировки, сам себе выдаёт микрофон. Без этого часы — обычное приложение
+ * или домашний экран по выбору ([HomeMode]).
  */
 object Kiosk {
     private const val TAG = "DeskClock"
@@ -44,7 +45,8 @@ object Kiosk {
                 addCategory(Intent.CATEGORY_HOME)
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
-            dpm.addPersistentPreferredActivity(admin, home, ComponentName(activity, activity::class.java))
+            HomeMode.setEnabled(activity, true)
+            dpm.addPersistentPreferredActivity(admin, home, HomeMode.alias(activity))
             dpm.setKeyguardDisabled(admin, true)
             dpm.setStatusBarDisabled(admin, true)
             dpm.setPermissionGrantState(

@@ -6,24 +6,29 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.net.Inet4Address
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Ищет Мак по Bonjour (`_deskclock._tcp`). До Android 14 NsdManager разрешает адреса строго
+ * Ищет компьютеры с DeskClock (Мак или Windows) по Bonjour (`_deskclock._tcp`).
+ * В TXT-записи `id` — постоянный адрес компьютера, `os` — `mac` или `windows`. До Android 14 NsdManager разрешает адреса строго
  * по одному, поэтому найденные службы встают в очередь.
  */
 class MacFinder(context: Context, private val onFound: () -> Unit) {
-    data class Host(val address: String, val port: Int)
+    data class Host(val name: String, val address: String, val port: Int, val id: String?, val os: String?)
 
     private val nsd = context.getSystemService(NsdManager::class.java)
     private val main = Handler(Looper.getMainLooper())
-    private val resolved = ConcurrentHashMap<String, Host>()
+    private val resolved = MutableStateFlow<Map<String, Host>>(emptyMap())
     private val queue = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
     private var discovering = false
 
-    val hosts: List<Host> get() = resolved.values.toList()
+    /** Найденные сейчас компьютеры — для экрана пары; обновляется на главном потоке. */
+    val found: StateFlow<Map<String, Host>> = resolved.asStateFlow()
+    val hosts: List<Host> get() = resolved.value.values.toList()
 
     fun start() {
         main.post { startDiscovery() }
@@ -60,7 +65,7 @@ class MacFinder(context: Context, private val onFound: () -> Unit) {
         }
 
         override fun onServiceLost(info: NsdServiceInfo) {
-            resolved.remove(info.serviceName)
+            main.post { resolved.value = resolved.value - info.serviceName }
         }
     }
 
@@ -83,13 +88,19 @@ class MacFinder(context: Context, private val onFound: () -> Unit) {
                 main.post {
                     resolving = false
                     if (address != null) {
-                        resolved[info.serviceName] = Host(address.hostAddress.orEmpty(), info.port)
+                        resolved.value = resolved.value + (info.serviceName to host(info, address))
                         onFound()
                     }
                     resolveNext()
                 }
             }
         })
+    }
+
+    private fun host(info: NsdServiceInfo, address: Inet4Address): Host {
+        val txt = info.attributes
+        fun field(key: String) = txt[key]?.toString(Charsets.UTF_8)?.takeIf { it.isNotBlank() }
+        return Host(info.serviceName, address.hostAddress.orEmpty(), info.port, field("id"), field("os"))
     }
 
     private companion object {

@@ -73,7 +73,10 @@ data class GifRef(val sha: String, val name: String)
 
 /** Что может прийти с Мака. */
 sealed interface MacMessage {
-    data class Welcome(val mac: String) : MacMessage
+    /** [id] — постоянный адрес компьютера (у старых DeskClock его нет). */
+    data class Welcome(val mac: String, val id: String?) : MacMessage
+    /** Компьютер подтвердил пару: ключ запоминаем, соединение дальше работает как после hello. */
+    data class Paired(val token: String, val id: String?, val mac: String) : MacMessage
     data object Denied : MacMessage
     data class StateUpdate(val state: MacState) : MacMessage
     /** sha == null — гифку убрали; иначе следующий двоичный кадр размером [size]. */
@@ -85,7 +88,9 @@ sealed interface MacMessage {
         fun parse(text: String, receivedAt: Long): MacMessage? {
             val root = runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull() ?: return null
             return when (root.string("t")) {
-                "welcome" -> Welcome(root.string("mac") ?: "Мак")
+                "welcome" -> Welcome(root.string("mac") ?: "Мак", root.string("id"))
+                "paired" -> root.string("token")?.takeIf { it.length >= 16 }
+                    ?.let { Paired(it, root.string("id"), root.string("mac") ?: "Компьютер") }
                 "denied" -> Denied
                 "state" -> parseState(root, receivedAt)?.let(::StateUpdate)
                 "gif" -> Gif(root.string("sha"), root.string("name") ?: "gif", root.int("size") ?: 0)
@@ -159,6 +164,13 @@ object PhoneMessages {
         put("device", device)
         put("app", app)
         put("gif", gifSha?.let(::JsonPrimitive) ?: JsonNull)
+    }.toString()
+
+    fun pair(device: String, code: String, app: String): String = buildJsonObject {
+        put("t", "pair")
+        put("device", device)
+        put("code", code)
+        put("app", app)
     }.toString()
 
     fun claude(id: String, allow: Boolean): String = buildJsonObject {

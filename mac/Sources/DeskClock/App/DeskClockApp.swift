@@ -18,12 +18,12 @@ enum DeskClockMain {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private static let loginItemFlag = "loginItemOffered"
 
-    private let config = Config.loadOrCreate()
+    private var config = Config.loadOrCreate()
     private let hub = StateHub()
     private let nod = NodMirror()
     private let music = NowPlaying()
     private let calendar = CalendarFeed()
-    private lazy var server = PhoneServer(port: config.port, token: config.token, serverVersion: Self.version)
+    private lazy var server = PhoneServer(port: config.port, token: config.token, id: config.id, serverVersion: Self.version)
     private lazy var gifs = GifStore(directory: Config.supportDirectory.appending(path: "gif"))
     private lazy var notes = VoiceNotes(folder: config.notesFolderURL, supportDirectory: Config.supportDirectory)
     private lazy var ping = PingProbe(name: config.vpnName, host: config.vpnHost, port: config.vpnPort)
@@ -40,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireServer()
         wireFeeds()
 
-        let menu = StatusMenu(token: config.token) { [unowned self] in
+        let menu = StatusMenu(token: { [unowned self] in config.token }) { [unowned self] in
             StatusMenu.Status(
                 peers: server.peers, claude: hub.state.claude.state, gif: hub.state.gif,
                 hasMusicTool: music.isAvailable, serverError: server.lastError,
@@ -51,6 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.onClearGif = { [unowned self] in
             gifs.clear()
             hub.update { $0.gif = nil }
+        }
+        menu.onForgetPhones = { [unowned self] in
+            config.token = Config.generateToken()
+            config.save()
+            server.resetToken(config.token)
         }
         self.menu = menu
 
@@ -84,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         server.onClaudeAnswer = { [unowned self] id, choice, done in nod.answer(id: id, choice: choice, completion: done) }
         server.onMedia = { [unowned self] command in music.send(command) }
         server.onNote = { [unowned self] header, audio, done in notes.save(header, audio: audio, done: done) }
+        server.onPairRequest = { request, answer in PairPrompt.ask(request, answer: answer) }
         server.onPeersChange = { [unowned self] peers in menu?.setConnected(!peers.isEmpty) }
         hub.onChange = { [unowned self] state in server.broadcast(state) }
     }

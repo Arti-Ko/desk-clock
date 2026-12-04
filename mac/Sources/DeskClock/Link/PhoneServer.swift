@@ -3,6 +3,7 @@ import Network
 import os
 
 /// WebSocket-сервер для часов: порт 47800, Bonjour `_deskclock._tcp`, ключ пары в первом сообщении.
+/// Телефон без ключа может попросить пару (`pair`): Мак спрашивает человека и отдаёт ключ.
 /// Все обработчики Network.framework идут на главной очереди, поэтому состояние живёт на MainActor.
 @MainActor
 final class PhoneServer {
@@ -16,11 +17,21 @@ final class PhoneServer {
     private static let helloTimeout: TimeInterval = 10
     private static let restartDelay: TimeInterval = 5
     private static let maxMessageBytes = 32 * 1024 * 1024
+    /// Сколько ждать, пока человек ответит на запрос пары.
+    static let pairTimeout: TimeInterval = 60
+
+    struct PairRequest {
+        let device: String
+        let code: String
+        let via: String
+    }
 
     var onPeersChange: (([PeerInfo]) -> Void)?
     var onClaudeAnswer: ((_ id: String, _ choice: String, _ done: @escaping (Bool) -> Void) -> Void)?
     var onMedia: ((MediaCommand) -> Void)?
     var onNote: ((NoteHeader, Data, _ done: @escaping (String?) -> Void) -> Void)?
+    /// Спросить человека, пускать ли телефон. Ответ — ровно один раз.
+    var onPairRequest: ((PairRequest, _ answer: @escaping (Bool) -> Void) -> Void)?
     var currentState: (() -> ClockState)?
     var currentGif: (() -> (info: GifInfo, data: Data)?)?
 
@@ -28,7 +39,8 @@ final class PhoneServer {
     private(set) var peers: [PeerInfo] = []
 
     private let port: NWEndpoint.Port
-    private let token: String
+    private var token: String
+    private let serverID: String
     private let serverVersion: String
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: Peer] = [:]
@@ -40,6 +52,8 @@ final class PhoneServer {
         var device: String?
         var gifSHA: String?
         var pendingNote: NoteHeader?
+        /// Ждёт решения человека по запросу пары — таймаут hello на него не действует.
+        var pairing = false
 
         init(connection: NWConnection) {
             self.connection = connection
@@ -52,9 +66,10 @@ final class PhoneServer {
         }
     }
 
-    init(port: UInt16, token: String, serverVersion: String) {
+    init(port: UInt16, token: String, id: String, serverVersion: String) {
         self.port = NWEndpoint.Port(rawValue: port) ?? 47800
         self.token = token
+        self.serverID = id
         self.serverVersion = serverVersion
     }
 
@@ -76,7 +91,9 @@ final class PhoneServer {
 
         do {
             let listener = try NWListener(using: parameters, on: port)
-            listener.service = NWListener.Service(name: Host.current().localizedName, type: Self.serviceType)
+            // TXT: по `id` телефон узнаёт свой компьютер среди нескольких, по `os` рисует значок.
+            let txt = NWTXTRecord(["id": serverID, "os": "mac"])
+            listener.service = NWListener.Service(name: Self.macName, type: Self.serviceType, txtRecord: txt)
             listener.stateUpdateHandler = { [weak self] state in
                 MainActor.assumeIsolated { self?.listenerChanged(state) }
             }
@@ -87,6 +104,17 @@ final class PhoneServer {
             self.listener = listener
         } catch {
             fail("Не открылся порт \(port): \(error.localizedDescription)")
+        }
+    }
+
+    static var macName: String { Host.current().localizedName ?? "Мак" }
+
+    /// Новый ключ: все телефоны отключаются и подключатся снова только через пару.
+    func resetToken(_ newToken: String) {
+        token = newToken
+        for (key, peer) in connections where peer.device != nil {
+            send(MacMessage.denied, to: peer)
+            drop(key)
         }
     }
 
@@ -144,7 +172,7 @@ final class PhoneServer {
         receive(key)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.helloTimeout) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, let peer = self.connections[key], peer.device == nil else { return }
+                guard let self, let peer = self.connections[key], peer.device == nil, !peer.pairing else { return }
                 self.drop(key)
             }
         }
@@ -179,26 +207,20 @@ final class PhoneServer {
         guard let peer = connections[key], let message = PhoneMessage.parse(data) else { return }
 
         guard peer.device != nil else {
-            guard case let .hello(given, device, _, gifSHA) = message, PhoneMessage.tokensMatch(given, token) else {
+            switch message {
+            case let .hello(given, device, _, gifSHA) where PhoneMessage.tokensMatch(given, token):
+                admit(peer, device: device, gifSHA: gifSHA)
+            case let .pair(device, code, _) where !peer.pairing:
+                askToPair(key, device: device, code: code)
+            default:
                 log.notice("чужой ключ от \(peer.via, privacy: .public)")
-                send(MacMessage.denied, to: peer)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                    MainActor.assumeIsolated { self?.drop(key) }
-                }
-                return
+                deny(key)
             }
-            peer.device = device
-            peer.gifSHA = gifSHA
-            send(MacMessage.welcome(mac: Host.current().localizedName ?? "Мак", server: serverVersion), to: peer)
-            let state = currentState?() ?? ClockState()
-            send(MacMessage.state(state, now: .now), to: peer)
-            if peer.gifSHA != state.gif?.sha { sendGif(to: peer) }
-            publishPeers()
             return
         }
 
         switch message {
-        case .hello:
+        case .hello, .pair:
             break
         case let .claude(id, choice):
             onClaudeAnswer?(id, choice) { [weak self, weak peer] ok in
@@ -209,6 +231,45 @@ final class PhoneServer {
             onMedia?(command)
         case let .note(header):
             peer.pendingNote = header
+        }
+    }
+
+    private func admit(_ peer: Peer, device: String, gifSHA: String?) {
+        peer.pairing = false
+        peer.device = device
+        peer.gifSHA = gifSHA
+        send(MacMessage.welcome(mac: Self.macName, server: serverVersion, id: serverID), to: peer)
+        let state = currentState?() ?? ClockState()
+        send(MacMessage.state(state, now: .now), to: peer)
+        if peer.gifSHA != state.gif?.sha { sendGif(to: peer) }
+        publishPeers()
+    }
+
+    private func deny(_ key: ObjectIdentifier) {
+        guard let peer = connections[key] else { return }
+        send(MacMessage.denied, to: peer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            MainActor.assumeIsolated { self?.drop(key) }
+        }
+    }
+
+    /// Одна просьба о паре за раз: пока человек решает, остальные получают отказ.
+    private func askToPair(_ key: ObjectIdentifier, device: String, code: String) {
+        guard let peer = connections[key], let onPairRequest,
+              !connections.values.contains(where: \.pairing) else { return deny(key) }
+        peer.pairing = true
+        log.notice("просьба о паре: \(device, privacy: .public) · \(peer.via, privacy: .public)")
+        var answered = false
+        onPairRequest(PairRequest(device: device, code: code, via: peer.via)) { [weak self] allowed in
+            guard let self, !answered else { return }
+            answered = true
+            guard let peer = self.connections[key], peer.pairing else { return }
+            guard allowed else {
+                peer.pairing = false
+                return self.deny(key)
+            }
+            self.send(MacMessage.paired(token: self.token, id: self.serverID, mac: Self.macName), to: peer)
+            self.admit(peer, device: device, gifSHA: nil)
         }
     }
 

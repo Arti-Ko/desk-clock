@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Ставит часы на телефон и связывает их с DeskClock на этом Маке.
+# Ставит часы на телефон как выделенные настольные часы и связывает их с DeskClock на этом Маке.
 # Телефон — по USB с включённой отладкой; DeskClock на Маке уже запускался (есть ключ пары).
+# Просто подключить телефон к компьютеру можно и без скрипта: в часах долгое нажатие на время →
+# «Подключить компьютер».
 #
-# Использование: scripts/phone-setup.sh [--build] [--owner] [--serial SERIAL]
-#   --build   пересобрать APK перед установкой
-#   --owner   сделать часы владельцем устройства (полный режим киоска; на телефоне не должно быть аккаунтов)
+# Использование: scripts/phone-setup.sh [--build] [--owner | --release] [--serial SERIAL]
+#   --build    пересобрать APK перед установкой
+#   --owner    сделать часы владельцем устройства (полный режим киоска; на телефоне не должно быть аккаунтов)
+#   --release  вернуть обычный телефон: снять киоск и домашний экран, часы остаются приложением
 #   --serial  какой телефон, если подключено несколько
 # Погода по умолчанию — Каспийск; другой город: LAT=55.75 LON=37.62 scripts/phone-setup.sh
 set -euo pipefail
@@ -15,12 +18,14 @@ APK="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
 CONFIG="$HOME/Library/Application Support/DeskClock/config.json"
 BUILD=0
 OWNER=0
+RELEASE=0
 SERIAL=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --build) BUILD=1 ;;
         --owner) OWNER=1 ;;
+        --release) RELEASE=1 ;;
         --serial) SERIAL="$2"; shift ;;
         *) echo "непонятный ключ: $1"; exit 2 ;;
     esac
@@ -39,6 +44,15 @@ step() { echo "==> $*"; }
 phone() { "${ADB[@]}" shell "$@"; }
 
 step "телефон: $(phone getprop ro.product.model | tr -d '\r'), Android $(phone getprop ro.build.version.release | tr -d '\r')"
+
+if [ "$RELEASE" = 1 ]; then
+    step "снимаю киоск и домашний экран"
+    phone am start -n "$PKG/.MainActivity" --ez kiosk_off true >/dev/null
+    sleep 1
+    phone pm disable "$PKG/.Home" >/dev/null 2>&1 || true
+    echo "готово: часы — обычное приложение, кнопка «Домой» ведёт в прежний лаунчер."
+    exit 0
+fi
 
 if [ "$BUILD" = 1 ] || [ ! -f "$APK" ]; then
     step "собираю APK"
@@ -60,7 +74,8 @@ step "ставлю приложение"
 "${ADB[@]}" install -r "$APK" >/dev/null
 
 step "часы — домашний экран"
-phone cmd package set-home-activity "$PKG/.MainActivity" >/dev/null
+phone pm enable "$PKG/.Home" >/dev/null
+phone cmd package set-home-activity "$PKG/.Home" >/dev/null
 
 step "микрофон, будильник и работа без экономии батареи"
 phone pm grant "$PKG" android.permission.RECORD_AUDIO

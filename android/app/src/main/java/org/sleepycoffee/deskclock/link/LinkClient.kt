@@ -30,10 +30,11 @@ import org.sleepycoffee.deskclock.BuildConfig
 import org.sleepycoffee.deskclock.data.Prefs
 import org.sleepycoffee.deskclock.media.GifRepo
 import org.sleepycoffee.deskclock.media.NoteOutbox
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 /**
- * Постоянная связь с Маком. Порядок поиска: кабель (adb reverse на 127.0.0.1),
+ * Постоянная связь с компьютером (Мак или Windows). Порядок поиска: кабель (adb reverse на 127.0.0.1),
  * Bonjour в Wi-Fi, адрес из настройки, последний удачный. Обрыв — сразу новая попытка,
  * дальше паузы растут до 30 с; смена сети и находка по Bonjour будят цикл раньше.
  */
@@ -51,7 +52,17 @@ class LinkClient(
         data object Denied : Status
     }
 
+    /** Экран «Подключить компьютер»: код на телефоне ждёт подтверждения на компьютере. */
+    sealed interface Pairing {
+        data object Idle : Pairing
+        data class Waiting(val name: String, val code: String) : Pairing
+        data class Done(val name: String) : Pairing
+        data class Failed(val name: String, val reason: String) : Pairing
+    }
+
     private data class Target(val host: String, val port: Int, val via: String)
+
+    private data class PairRequest(val target: Target, val name: String, val code: String)
 
     private enum class Outcome { WELCOMED, DENIED, FAILED }
 
@@ -68,6 +79,9 @@ class LinkClient(
     private val _state = MutableStateFlow<MacState?>(null)
     val state: StateFlow<MacState?> = _state.asStateFlow()
 
+    private val _pairing = MutableStateFlow<Pairing>(Pairing.Idle)
+    val pairing: StateFlow<Pairing> = _pairing.asStateFlow()
+
     private val _results = MutableSharedFlow<MacMessage.Result>(extraBufferCapacity = 8)
     val results: SharedFlow<MacMessage.Result> = _results.asSharedFlow()
 
@@ -79,7 +93,14 @@ class LinkClient(
     private val kick = Channel<Unit>(Channel.CONFLATED)
     private val finder = MacFinder(context) { kick.trySend(Unit) }
 
+    /** Найденные в Wi-Fi компьютеры — для экрана пары. */
+    val computers: StateFlow<Map<String, MacFinder.Host>> get() = finder.found
+
     @Volatile private var socket: WebSocket? = null
+    /** Сокет, который сейчас открывается или открыт, — чтобы просьба о паре могла его оборвать. */
+    @Volatile private var opening: WebSocket? = null
+    @Volatile private var pairRequest: PairRequest? = null
+    private val random = SecureRandom()
     /** Заметки, отправленные в этом соединении: ждём noteSaved, повторно не шлём. */
     private val sentNotes = mutableSetOf<String>()
 
@@ -102,8 +123,33 @@ class LinkClient(
 
     /** Новые ключ или адрес из настройки: рвём текущее соединение и ищем заново. */
     fun reconfigure() {
-        socket?.cancel()
+        opening?.cancel()
         kick.trySend(Unit)
+    }
+
+    /**
+     * Попросить пару у компьютера по адресу [host]. Телефон показывает код, компьютер — окно
+     * с тем же кодом; человек подтверждает там. Текущее соединение рвётся.
+     */
+    fun pair(host: String, port: Int, name: String) {
+        val code = "%04d".format(random.nextInt(PAIR_CODES))
+        val via = if (host == LOOPBACK) "USB" else "Wi-Fi"
+        pairRequest = PairRequest(Target(host, port, via), name, code)
+        _pairing.value = Pairing.Waiting(name, code)
+        reconfigure()
+    }
+
+    fun cancelPairing() {
+        val pending = pairRequest
+        pairRequest = null
+        if (_pairing.value is Pairing.Waiting) {
+            _pairing.value = Pairing.Idle
+            if (pending == null) reconfigure()
+        }
+    }
+
+    fun clearPairingResult() {
+        if (_pairing.value !is Pairing.Waiting) _pairing.value = Pairing.Idle
     }
 
     fun answerClaude(id: String, allow: Boolean): Boolean = send(PhoneMessages.claude(id, allow))
@@ -115,24 +161,34 @@ class LinkClient(
     private suspend fun loop() {
         var attempt = 0
         while (currentCoroutineContext().isActive) {
+            pairRequest?.let { request ->
+                pairRequest = null
+                if (runPairing(request)) attempt = 0
+                continue
+            }
             val token = prefs.token
             if (token == null) {
                 _status.value = Status.NotPaired
                 kick.receive()
                 continue
             }
+            // Отказ одного компьютера (чужой Мак в той же Wi-Fi) — не повод не пробовать остальные.
             var outcome = Outcome.FAILED
+            var denied = false
             for (target in candidates()) {
-                outcome = session(target, token)
-                if (outcome != Outcome.FAILED) break
+                if (pairRequest != null) break
+                outcome = session(target, Auth.Hello(token))
+                if (outcome == Outcome.WELCOMED) break
+                if (outcome == Outcome.DENIED) denied = true
             }
-            when (outcome) {
-                Outcome.WELCOMED -> attempt = 0
-                Outcome.DENIED -> {
+            when {
+                pairRequest != null -> Unit
+                outcome == Outcome.WELCOMED -> attempt = 0
+                denied -> {
                     _status.value = Status.Denied
                     withTimeoutOrNull(DENIED_RETRY_MS) { kick.receive() }
                 }
-                Outcome.FAILED -> {
+                else -> {
                     _status.value = Status.Searching(attempt)
                     withTimeoutOrNull(Backoff.delayMs(attempt)) { kick.receive() }
                     attempt++
@@ -141,13 +197,34 @@ class LinkClient(
         }
     }
 
+    /** true — пара получилась и соединение уже отработало. */
+    private suspend fun runPairing(request: PairRequest): Boolean {
+        val outcome = session(request.target, Auth.Pair(request.code, request.name))
+        val state = _pairing.value
+        if (state is Pairing.Waiting && state.code == request.code) {
+            _pairing.value = when (outcome) {
+                Outcome.DENIED -> Pairing.Failed(request.name, "Компьютер не подтвердил пару")
+                else -> Pairing.Failed(request.name, "Компьютер не отвечает — проверьте, что DeskClock запущен и вы в одной сети")
+            }
+        }
+        return outcome == Outcome.WELCOMED
+    }
+
+    private sealed interface Auth {
+        data class Hello(val token: String) : Auth
+        data class Pair(val code: String, val name: String) : Auth
+    }
+
     private fun candidates(): List<Target> {
-        val wifi = finder.hosts.map { Target(it.address, it.port, "Wi-Fi") } +
+        // Ключ подходит только своему компьютеру: чужие в той же Wi-Fi не дёргаем.
+        val mine = prefs.hostId
+        val found = finder.hosts.filter { mine == null || it.id == null || it.id == mine }
+        val wifi = found.map { Target(it.address, it.port, "Wi-Fi") } +
             listOfNotNull(prefs.manualHost, prefs.lastHost).map { Target(it, Prefs.PORT, "Wi-Fi") }
         return (listOf(Target(LOOPBACK, Prefs.PORT, "USB")) + wifi).distinctBy { it.host to it.port }
     }
 
-    private suspend fun session(target: Target, token: String): Outcome {
+    private suspend fun session(target: Target, auth: Auth): Outcome {
         val events = Channel<Event>(Channel.UNLIMITED)
         val url = HttpUrl.Builder().scheme("http").host(target.host).port(target.port).build()
         val ws = client.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
@@ -176,16 +253,30 @@ class LinkClient(
                 events.trySend(Event.Closed)
             }
         })
+        opening = ws
 
         var welcomed = false
         var pendingGif: MacMessage.Gif? = null
         try {
             if (withTimeoutOrNull(OPEN_TIMEOUT_MS) { events.receive() } != Event.Open) return Outcome.FAILED
-            ws.send(PhoneMessages.hello(token, deviceName(), BuildConfig.VERSION_NAME, gifs.current.value?.sha))
+            ws.send(
+                when (auth) {
+                    is Auth.Hello -> PhoneMessages.hello(auth.token, deviceName(), BuildConfig.VERSION_NAME, gifs.current.value?.sha)
+                    is Auth.Pair -> PhoneMessages.pair(deviceName(), auth.code, BuildConfig.VERSION_NAME)
+                },
+            )
             for (event in events) {
                 when (event) {
                     is Event.Text -> when (val message = MacMessage.parse(event.text, System.currentTimeMillis())) {
+                        is MacMessage.Paired -> {
+                            if (auth !is Auth.Pair) continue
+                            remember(target, message.token, message.id, message.mac)
+                            _pairing.value = Pairing.Done(message.mac)
+                        }
                         is MacMessage.Welcome -> {
+                            if (auth is Auth.Pair && prefs.token == null) return Outcome.FAILED
+                            if (prefs.hostId == null) message.id?.let { prefs.hostId = it }
+                            prefs.hostName = message.mac
                             welcomed = true
                             synchronized(sentNotes) { sentNotes.clear() }
                             socket = ws
@@ -215,10 +306,22 @@ class LinkClient(
             Log.w(TAG, "сессия оборвалась", error)
         } finally {
             if (socket === ws) socket = null
+            if (opening === ws) opening = null
             ws.cancel()
             events.close()
         }
         return if (welcomed) Outcome.WELCOMED else Outcome.FAILED
+    }
+
+    /** Новая пара заменяет старую целиком: другой компьютер — другой ключ и адрес. */
+    private fun remember(target: Target, token: String, id: String?, name: String) {
+        prefs.token = token
+        prefs.hostId = id
+        prefs.hostName = name
+        if (target.via != "USB") {
+            prefs.manualHost = target.host
+            prefs.lastHost = target.host
+        }
     }
 
     private fun flushNotes() {
@@ -244,5 +347,6 @@ class LinkClient(
         const val OPEN_TIMEOUT_MS = 6_000L
         const val DENIED_RETRY_MS = 30_000L
         const val NORMAL_CLOSE = 1000
+        const val PAIR_CODES = 10_000
     }
 }

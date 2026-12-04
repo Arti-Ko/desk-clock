@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 
 /**
- * Настройки телефона. Ключ пары и адрес Мака приходят из scripts/phone-setup.sh через adb.
+ * Настройки телефона. Ключ пары приходит с экрана «Подключить компьютер» или из scripts/phone-setup.sh.
  * Ключ лежит в приватных настройках приложения: телефон — выделенные часы без чужих программ,
  * а ключ открывает только сервер на Маке в той же сети.
  */
@@ -25,6 +25,15 @@ class Prefs(context: Context) {
         get() = store.getString(KEY_LAST_HOST, null)
         set(value) = store.edit { putString(KEY_LAST_HOST, value) }
 
+    /** Чей это ключ: `id` компьютера из Bonjour и его имя — для экрана пары и выбора среди нескольких. */
+    var hostId: String?
+        get() = store.getString(KEY_HOST_ID, null)
+        set(value) = store.edit { putString(KEY_HOST_ID, value) }
+
+    var hostName: String?
+        get() = store.getString(KEY_HOST_NAME, null)
+        set(value) = store.edit { putString(KEY_HOST_NAME, value) }
+
     var latitude: Double
         get() = store.getString(KEY_LAT, null)?.toDoubleOrNull() ?: KASPIYSK_LAT
         set(value) = store.edit { putString(KEY_LAT, value.toString()) }
@@ -40,6 +49,8 @@ class Prefs(context: Context) {
         private const val KEY_TOKEN = "token"
         private const val KEY_MANUAL_HOST = "manual_host"
         private const val KEY_LAST_HOST = "last_host"
+        private const val KEY_HOST_ID = "host_id"
+        private const val KEY_HOST_NAME = "host_name"
         private const val KEY_LAT = "lat"
         private const val KEY_LON = "lon"
     }

@@ -26,11 +26,14 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import org.sleepycoffee.deskclock.alarm.AlarmRepo
+import org.sleepycoffee.deskclock.kiosk.HomeMode
 import org.sleepycoffee.deskclock.kiosk.Kiosk
 import org.sleepycoffee.deskclock.ui.ClockScreen
 
 /**
- * Домашний экран телефона. Настройка приходит с Мака через adb:
+ * Часы. Обычное приложение или, по выбору, домашний экран ([HomeMode]); полный киоск —
+ * только у владельца устройства ([Kiosk]). Пара с компьютером — на экране «Подключить компьютер»,
+ * а со scripts/phone-setup.sh настройка приходит через adb:
  * `am start -n org.sleepycoffee.deskclock/.MainActivity --es pair_token … --es mac_host 192.168.1.5`
  * (ещё `--es lat`, `--es lon` для погоды и `--ez kiosk_off true`, чтобы вернуть обычный телефон).
  */
@@ -38,6 +41,8 @@ class MainActivity : ComponentActivity() {
     private val graph get() = (application as DeskClockApp).graph
     private val viewModel: ClockViewModel by viewModels()
     private var wifiLock: WifiManager.WifiLock? = null
+    /** Домашнему экрану «назад» вести некуда; обычное приложение «Назад» закрывает. */
+    private val swallowBack by lazy { onBackPressedDispatcher.addCallback(this) {} }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.toggleRecording()
@@ -58,8 +63,7 @@ class MainActivity : ComponentActivity() {
         Kiosk.configure(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
-        // Часы — домашний экран: «назад» вести некуда.
-        onBackPressedDispatcher.addCallback(this) {}
+        swallowBack.isEnabled = actsAsHome()
         ContextCompat.registerReceiver(this, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
 
         lifecycleScope.launch {
@@ -67,7 +71,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.sunrise.collect(::applyBrightness)
             }
         }
-        setContent { ClockScreen(viewModel, onMic = ::onMic, onSecret = ::confirmExit) }
+        setContent { ClockScreen(viewModel, onMic = ::onMic, onSecret = ::showMenu) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -78,6 +82,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Kiosk.enter(this)
+        swallowBack.isEnabled = actsAsHome()
         hideSystemBars()
         if (wifiLock == null) {
             wifiLock = getSystemService(WifiManager::class.java)
@@ -127,17 +132,42 @@ class MainActivity : ComponentActivity() {
         if (granted) viewModel.toggleRecording() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    /** Выход в настройки телефона — по долгому нажатию на время, с подтверждением. */
-    private fun confirmExit() {
+    private fun actsAsHome(): Boolean = Kiosk.isOwner(this) || HomeMode.isDefault(this)
+
+    /** Долгое нажатие на время: пара, домашний экран, настройки телефона, выход. */
+    private fun showMenu() {
+        val home = HomeMode.isEnabled(this) || Kiosk.isOwner(this)
+        val paired = graph.prefs.hostName
+        val items = buildList {
+            add((if (paired == null) "Подключить компьютер" else "Компьютер: $paired — сменить") to { viewModel.openPairing() })
+            add((if (home) "Не делать часы домашним экраном" else "Сделать часы домашним экраном") to { toggleHome(!home) })
+            add("Настройки телефона" to ::openPhoneSettings)
+            if (!actsAsHome()) add("Закрыть часы" to ::finish)
+        }
         AlertDialog.Builder(this)
-            .setTitle("Выйти из часов?")
-            .setMessage("Откроются настройки телефона. Часы вернутся по кнопке «Домой».")
-            .setPositiveButton("Настройки") { _, _ ->
-                Kiosk.pause(this)
-                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            .setNegativeButton("Остаться", null)
+            .setTitle("Часы")
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .show()
+    }
+
+    private fun toggleHome(enable: Boolean) {
+        if (!enable && Kiosk.isOwner(this)) {
+            AlertDialog.Builder(this)
+                .setMessage("Часы — владелец устройства. Вернуть обычный телефон: scripts/phone-setup.sh --release на компьютере.")
+                .setPositiveButton("Понятно", null)
+                .show()
+            return
+        }
+        HomeMode.setEnabled(this, enable)
+        swallowBack.isEnabled = actsAsHome()
+        // Выбор лаунчера — системный: Android не даёт приложению назначить себя самому.
+        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+    }
+
+    /** Выйти в настройки телефона. Домашний экран вернётся по кнопке «Домой». */
+    private fun openPhoneSettings() {
+        Kiosk.pause(this)
+        startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun hideSystemBars() {

@@ -21,12 +21,13 @@ final class StatusMenu: NSObject, NSMenuDelegate, NSWindowDelegate, NSDraggingDe
     var status: () -> Status
     var onChooseGif: ((URL) -> Void)?
     var onClearGif: (() -> Void)?
+    var onForgetPhones: (() -> Void)?
 
-    private let token: String
+    private let token: () -> String
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
 
-    init(token: String, status: @escaping () -> Status) {
+    init(token: @escaping () -> String, status: @escaping () -> Status) {
         self.token = token
         self.status = status
         super.init()
@@ -78,6 +79,8 @@ final class StatusMenu: NSObject, NSMenuDelegate, NSWindowDelegate, NSDraggingDe
         menu.addItem(action("Открыть голосовые заметки", #selector(openNotes)))
 
         menu.addItem(.separator())
+        menu.addItem(action("Подключить телефон…", #selector(pairHelp)))
+        menu.addItem(action("Отвязать все телефоны…", #selector(forgetPhones)))
         menu.addItem(action("Скопировать ключ пары", #selector(copyToken)))
         let login = action("Запускать при входе", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -122,9 +125,18 @@ final class StatusMenu: NSObject, NSMenuDelegate, NSWindowDelegate, NSDraggingDe
         }
     }
 
+    @objc private func pairHelp() {
+        PairPrompt.showHelp()
+    }
+
+    @objc private func forgetPhones() {
+        guard PairPrompt.confirmForget() else { return }
+        onForgetPhones?()
+    }
+
     @objc private func copyToken() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(token, forType: .string)
+        NSPasteboard.general.setString(token(), forType: .string)
     }
 
     @objc private func toggleLogin() {

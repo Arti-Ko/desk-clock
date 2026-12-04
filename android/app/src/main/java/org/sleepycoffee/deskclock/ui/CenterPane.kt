@@ -79,12 +79,12 @@ data class ClaudeView(
             )
             if (link !is LinkClient.Status.Connected || claude == null) {
                 val (file, meta) = when (link) {
-                    LinkClient.Status.NotPaired -> "Телефон не связан с Маком" to "запусти scripts/phone-setup.sh"
-                    LinkClient.Status.Denied -> "Ключ пары не подошёл" to "скопируй ключ в меню DeskClock"
-                    is LinkClient.Status.Searching -> "Ищу DeskClock на Маке" to "кабель, Wi-Fi, Bonjour · попытка ${link.attempt + 1}"
+                    LinkClient.Status.NotPaired -> "Часы не связаны с компьютером" to "долгое нажатие на время → «Подключить компьютер»"
+                    LinkClient.Status.Denied -> "Компьютер не узнаёт часы" to "подключите заново: долгое нажатие на время"
+                    is LinkClient.Status.Searching -> "Ищу DeskClock на компьютере" to "кабель, Wi-Fi, Bonjour · попытка ${link.attempt + 1}"
                     is LinkClient.Status.Connected -> "Жду первый снимок" to ""
                 }
-                return quiet.copy(dot = Palette.red, title = "Нет связи", lead = "Мак не на связи", file = file, meta = meta)
+                return quiet.copy(dot = Palette.red, title = "Нет связи", lead = "Компьютер не на связи", file = file, meta = meta)
             }
             val since = claude.since?.let { macNow - it }
             return when (claude.state) {

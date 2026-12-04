@@ -21,7 +21,7 @@
         android:theme="@style/Theme.DeskClock"
         android:usesCleartextTraffic="true">
 
-        <!-- Это и есть домашний экран телефона: после перезагрузки сразу часы. -->
+        <!-- Обычное приложение: значок в списке программ, «Назад» закрывает часы. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode"
@@ -36,12 +36,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Домашний экран — по желанию: включается в меню часов или scripts/phone-setup.sh. -->
+        <activity-alias
+            android:name=".Home"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <receiver
             android:name=".kiosk.AdminReceiver"
