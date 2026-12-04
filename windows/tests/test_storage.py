@@ -38,5 +38,6 @@ def test_local_addresses_skip_virtual_and_put_home_first(monkeypatch):
         adapter("Ethernet", "172.16.5.4", ("fe80::1", 0, 0)),
         adapter("Wi-Fi", "192.168.1.5", "169.254.3.3"),
         adapter("Tailscale", "100.101.1.1"),
+        adapter("Microsoft Hyper-V Network Adapter", "10.1.0.4"),
     ])
-    assert bonjour.local_addresses() == ["192.168.1.5", "172.16.5.4"]
+    assert bonjour.local_addresses() == ["192.168.1.5", "10.1.0.4", "172.16.5.4"]

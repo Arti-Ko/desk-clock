@@ -15,9 +15,10 @@ log = logging.getLogger("deskclock.bonjour")
 SERVICE_TYPE = "_deskclock._tcp.local."
 
 
-# Виртуальные адаптеры (WSL, Hyper-V, Docker, VPN-туннели): телефон до них не достучится.
-VIRTUAL_ADAPTERS = ("vethernet", "wsl", "hyper-v", "virtualbox", "vmware", "docker", "tap", "tun",
-                    "wintun", "wireguard", "zerotier", "tailscale", "bridge", "loopback")
+# Виртуальные коммутаторы хоста (WSL, Hyper-V, Docker) и VPN-туннели: телефон до них не достучится.
+# «Microsoft Hyper-V Network Adapter» сюда не входит — это обычная сетевая карта Windows в виртуалке.
+VIRTUAL_ADAPTERS = ("vethernet", "wsl", "virtualbox host-only", "vmware network adapter vmnet", "docker",
+                    "tap-windows", "wintun", "wireguard", "zerotier", "tailscale", "loopback")
 SHARED_NAT = ipaddress.IPv4Network("100.64.0.0/10")
 
 
